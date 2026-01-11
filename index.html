@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>İzmit İbni Sina AIHL - Final</title>
+    <style>
+        body { margin: 0; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; background: #1a1a1a; font-family: 'Arial Black', sans-serif; }
+        canvas { border: 6px solid #34495e; border-radius: 12px; background: #70c5ce; cursor: pointer; }
+    </style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    canvas.width = 450; canvas.height = 650;
+
+    // --- DURUMLAR VE DEĞİŞKENLER ---
+    let state = "MENU", score = 0, highScore = 0, frame = 0;
+    let birdY = 300, velocity = 0, gravity = 0.35, jump = -7;
+    let pipes = [];
+    const pipeWidth = 80, gap = 190;
+
+    // --- RESİM YÜKLEME VE HATA KONTROLÜ ---
+    const birdImg = new Image();
+    birdImg.crossOrigin = "anonymous";
+    birdImg.src = 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRAwncn2bNXAa_dGd9xhHQLowx30mgxEkpP-g&s';
+    
+    let isBirdLoaded = false;
+    birdImg.onload = () => { isBirdLoaded = true; };
+    birdImg.onerror = () => { isBirdLoaded = false; console.log("Resim yüklenemedi, yedek çizim aktif."); };
+
+    // --- SES MOTORU ---
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playSfx(freq, type, dur) {
+        try {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+            o.connect(g); g.connect(audioCtx.destination);
+            o.type = type; o.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            g.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            o.start(); o.stop(audioCtx.currentTime + dur);
+        } catch(e) {}
+    }
+
+    // --- OKUL ARKA PLANI (KODLA ÇİZİM) ---
+    function drawBackground() {
+        // Gökyüzü
+        ctx.fillStyle = "#70c5ce"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        // İzmit İbni Sina Okul Binası Temsili
+        ctx.fillStyle = "#bdc3c7"; ctx.fillRect(40, 380, 370, 270); // Ana bina
+        ctx.fillStyle = "#7f8c8d"; ctx.fillRect(30, 370, 390, 20); // Çatı
+        
+        // Pencereler
+        ctx.fillStyle = "#2c3e50";
+        for(let i=0; i<6; i++) {
+            for(let j=0; j<5; j++) {
+                ctx.fillRect(65 + i*60, 410 + j*45, 25, 25);
+            }
+        }
+        // Bahçe/Zemin
+        ctx.fillStyle = "#27ae60"; ctx.fillRect(0, 600, canvas.width, 50);
+    }
+
+    function createPipe() {
+        let h = Math.floor(Math.random() * (canvas.height/2.5)) + 80;
+        pipes.push({ x: canvas.width, top: h, passed: false });
+    }
+
+    function reset() {
+        birdY = 300; velocity = 0; pipes = []; score = 0; frame = 0;
+        state = "PLAYING"; createPipe();
+    }
+
+    function drawPipe(x, y, w, h, isTop) {
+        let g = ctx.createLinearGradient(x, 0, x+w, 0);
+        g.addColorStop(0, "#2d5a27"); g.addColorStop(0.5, "#4caf50"); g.addColorStop(1, "#2d5a27");
+        ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = "#000"; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
+        let cy = isTop ? y + h - 35 : y;
+        ctx.fillRect(x-10, cy, w+20, 35); ctx.strokeRect(x-10, cy, w+20, 35);
+    }
+
+    // --- INPUT ---
+    const handleAction = (e) => {
+        if(e) e.preventDefault();
+        if (state === "MENU") reset();
+        else if (state === "PLAYING") { velocity = jump; playSfx(450, "triangle", 0.1); }
+        else if (state === "GAMEOVER") state = "MENU";
+    };
+
+    window.onkeydown = (e) => { if(e.code === "Space" || e.code === "ArrowUp") handleAction(); };
+    canvas.onmousedown = handleAction;
+
+    // --- OYUN DÖNGÜSÜ ---
+    function loop() {
+        drawBackground();
+
+        if (state === "MENU") {
+            ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.fillStyle = "white"; ctx.textAlign = "center";
+            ctx.font = "bold 30px Arial"; ctx.fillText("İBNİ SİNA AIHL", 225, 250);
+            ctx.font = "20px Arial"; ctx.fillText("BAŞLATMAK İÇİN TIKLA", 225, 320);
+        } 
+        else if (state === "PLAYING") {
+            frame++; if (frame % 90 === 0) createPipe();
+            velocity += gravity; birdY += velocity;
+
+            pipes.forEach((p, i) => {
+                p.x -= 3.5;
+                drawPipe(p.x, 0, pipeWidth, p.top, true);
+                drawPipe(p.x, p.top + gap, pipeWidth, canvas.height, false);
+
+                // Çarpışma
+                if (105 > p.x && 40 < p.x + pipeWidth) {
+                    if (birdY + 10 < p.top || birdY + 55 > p.top + gap) { state = "GAMEOVER"; playSfx(120, "sawtooth", 0.3); }
+                }
+                if (p.x + pipeWidth < 40 && !p.passed) { score++; p.passed = true; playSfx(650, "sine", 0.1); }
+                if (p.x < -100) pipes.splice(i, 1);
+            });
+
+            // Karakter Çizimi (Hata korumalı)
+            if (isBirdLoaded) {
+                ctx.drawImage(birdImg, 40, birdY, 65, 65);
+            } else {
+                ctx.fillStyle = "#e74c3c"; ctx.fillRect(40, birdY, 60, 60); // Yedek karakter
+            }
+
+            if (birdY > 600 || birdY < -50) state = "GAMEOVER";
+            
+            ctx.fillStyle = "white"; ctx.font = "bold 50px Arial"; ctx.textAlign = "center";
+            ctx.strokeText(score, 225, 80); ctx.fillText(score, 225, 80);
+        } 
+        else if (state === "GAMEOVER") {
+            ctx.fillStyle = "rgba(0,0,0,0.7)"; ctx.fillRect(0,0,canvas.width,canvas.height);
+            ctx.fillStyle = "#e74c3c"; ctx.font = "bold 45px Arial"; ctx.textAlign = "center";
+            ctx.fillText("ÖLDÜN!", 225, 250);
+            ctx.fillStyle = "white"; ctx.font = "25px Arial"; ctx.fillText("Puan: " + score, 225, 310);
+            if(score > highScore) highScore = score;
+            ctx.font = "18px Arial"; ctx.fillText("En Yüksek: " + highScore, 225, 350);
+            ctx.fillText("Menü için Tıkla", 225, 420);
+        }
+        
+        requestAnimationFrame(loop);
+    }
+
+    loop();
+</script>
+</body>
+</html>
